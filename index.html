@@ -1856,7 +1856,7 @@ CREATE POLICY "Users can CRUD own schedules" ON schedules
         let deleteTargetId = null;    // 待删除的日程ID
 
         // Supabase 相关
-        let supabase = null;
+        let supabaseClient = null;
         let supabaseInitialized = false;
         let currentUser = null;
         let syncStatus = 'not-configured'; // not-configured, offline, syncing, synced
@@ -1893,8 +1893,17 @@ CREATE POLICY "Users can CRUD own schedules" ON schedules
                 return;
             }
 
+            // 检查 Supabase SDK 是否已加载
+            if (typeof window.supabase === 'undefined') {
+                console.error('Supabase SDK 未加载，请检查网络连接');
+                supabaseInitialized = false;
+                syncStatus = 'offline';
+                updateSyncStatusUI();
+                return;
+            }
+
             try {
-                supabase = window.supabase.createClient(url, key);
+                supabaseClient = window.supabase.createClient(url, key);
                 supabaseInitialized = true;
                 console.log('Supabase 初始化成功');
 
@@ -1918,7 +1927,8 @@ CREATE POLICY "Users can CRUD own schedules" ON schedules
 
         // 检查当前用户
         async function checkCurrentUser() {
-            const { data: { user } } = await supabase.auth.getUser();
+            if (!supabaseClient) return;
+            const { data: { user } } = await supabaseClient.auth.getUser();
             currentUser = user;
             if (user) {
                 updateAuthUI(true);
@@ -2027,7 +2037,7 @@ CREATE POLICY "Users can CRUD own schedules" ON schedules
 
             try {
                 showLoading('正在登录...');
-                const { data, error } = await supabase.auth.signInWithPassword({
+                const { data, error } = await supabaseClient.auth.signInWithPassword({
                     email: email,
                     password: password
                 });
@@ -2083,7 +2093,7 @@ CREATE POLICY "Users can CRUD own schedules" ON schedules
 
             try {
                 showLoading('正在注册...');
-                const { data, error } = await supabase.auth.signUp({
+                const { data, error } = await supabaseClient.auth.signUp({
                     email: email,
                     password: password
                 });
@@ -2112,7 +2122,7 @@ CREATE POLICY "Users can CRUD own schedules" ON schedules
 
         async function logout() {
             try {
-                await supabase.auth.signOut();
+                await supabaseClient.auth.signOut();
                 currentUser = null;
                 updateAuthUI(false);
                 showToast('已退出登录');
@@ -2152,7 +2162,7 @@ CREATE POLICY "Users can CRUD own schedules" ON schedules
 
             try {
                 // 从云端拉取数据
-                const { data: cloudSchedules, error } = await supabase
+                const { data: cloudSchedules, error } = await supabaseClient
                     .from('schedules')
                     .select('*')
                     .order('created_at', { ascending: false });
@@ -2239,7 +2249,7 @@ CREATE POLICY "Users can CRUD own schedules" ON schedules
             }
 
             try {
-                const { data, error } = await supabase
+                const { data, error } = await supabaseClient
                     .from('schedules')
                     .insert({
                         id: schedule.id,
@@ -2269,7 +2279,7 @@ CREATE POLICY "Users can CRUD own schedules" ON schedules
             }
 
             try {
-                const { error } = await supabase
+                const { error } = await supabaseClient
                     .from('schedules')
                     .update({
                         title: schedule.title,
@@ -2298,7 +2308,7 @@ CREATE POLICY "Users can CRUD own schedules" ON schedules
             }
 
             try {
-                const { error } = await supabase
+                const { error } = await supabaseClient
                     .from('schedules')
                     .delete()
                     .eq('id', id);
@@ -2325,24 +2335,44 @@ CREATE POLICY "Users can CRUD own schedules" ON schedules
 
         /* ========== 初始化 ========== */
         document.addEventListener('DOMContentLoaded', function() {
-            // 初始化 Supabase
-            initSupabase();
+            console.log('日程管理小程序开始初始化...');
             
-            // 加载本地数据
-            loadSchedules();
-            updateCurrentDate();
-            renderCalendar();
-            renderScheduleList();
-            renderTodayOverview();
+            try {
+                // 初始化 Supabase
+                initSupabase();
+            } catch (error) {
+                console.error('Supabase 初始化失败:', error);
+            }
             
-            // 绑定表单提交事件
-            document.getElementById('scheduleForm').addEventListener('submit', handleFormSubmit);
-
-            // 加载设置配置
-            loadSupabaseConfig();
-
+            try {
+                // 加载本地数据
+                loadSchedules();
+                updateCurrentDate();
+                renderCalendar();
+                renderScheduleList();
+                renderTodayOverview();
+                console.log('核心UI渲染完成');
+            } catch (error) {
+                console.error('核心UI渲染失败:', error);
+            }
+            
+            try {
+                // 绑定表单提交事件
+                document.getElementById('scheduleForm').addEventListener('submit', handleFormSubmit);
+            } catch (error) {
+                console.error('表单事件绑定失败:', error);
+            }
+            
+            try {
+                // 加载设置配置
+                loadSupabaseConfig();
+            } catch (error) {
+                console.error('设置配置加载失败:', error);
+            }
+            
             // 监听网络状态
             window.addEventListener('online', function() {
+                console.log('网络已恢复');
                 if (supabaseInitialized && currentUser) {
                     performInitialSync();
                 } else if (supabaseInitialized) {
@@ -2351,24 +2381,31 @@ CREATE POLICY "Users can CRUD own schedules" ON schedules
             });
 
             window.addEventListener('offline', function() {
+                console.log('网络已断开');
                 setSyncStatus('offline');
                 showToast('网络已断开，进入离线模式', 'error');
             });
 
             // 监听 Supabase Auth 状态变化
-            if (supabase) {
-                supabase.auth.onAuthStateChange((event, session) => {
-                    if (event === 'SIGNED_IN' && session) {
-                        currentUser = session.user;
-                        updateAuthUI(true);
-                        performInitialSync();
-                    } else if (event === 'SIGNED_OUT') {
-                        currentUser = null;
-                        updateAuthUI(false);
-                        setSyncStatus('not-configured');
-                    }
-                });
+            try {
+                if (supabaseClient) {
+                    supabaseClient.auth.onAuthStateChange((event, session) => {
+                        if (event === 'SIGNED_IN' && session) {
+                            currentUser = session.user;
+                            updateAuthUI(true);
+                            performInitialSync();
+                        } else if (event === 'SIGNED_OUT') {
+                            currentUser = null;
+                            updateAuthUI(false);
+                            setSyncStatus('not-configured');
+                        }
+                    });
+                }
+            } catch (error) {
+                console.error('Auth状态监听初始化失败:', error);
             }
+            
+            console.log('日程管理小程序初始化完成');
         });
 
         /* ========== 数据存储 ========== */
@@ -2564,69 +2601,73 @@ CREATE POLICY "Users can CRUD own schedules" ON schedules
 
         // 渲染日历
         function renderCalendar() {
-            const year = currentDate.getFullYear();
-            const month = currentDate.getMonth();
-            
-            // 更新月份年份显示
-            const monthNames = ['一月', '二月', '三月', '四月', '五月', '六月', 
-                               '七月', '八月', '九月', '十月', '十一月', '十二月'];
-            document.getElementById('monthYear').textContent = `${year}年 ${monthNames[month]}`;
-
-            const calendar = document.getElementById('calendar');
-            calendar.innerHTML = '';
-
-            // 渲染星期标题
-            const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
-            weekdays.forEach(day => {
-                calendar.innerHTML += `<div class="calendar-weekday">${day}</div>`;
-            });
-
-            // 计算日历第一天和最后一天
-            const firstDay = new Date(year, month, 1);
-            const lastDay = new Date(year, month + 1, 0);
-            const startDay = firstDay.getDay();
-            const daysInMonth = lastDay.getDate();
-
-            // 渲染上月的日期
-            const prevMonth = new Date(year, month, 0);
-            const prevDays = prevMonth.getDate();
-            for (let i = startDay - 1; i >= 0; i--) {
-                const day = prevDays - i;
-                calendar.innerHTML += `<div class="calendar-day other-month">${day}</div>`;
-            }
-
-            // 渲染当月日期
-            const today = formatDate(new Date());
-            const selected = formatDate(selectedDate);
-
-            for (let day = 1; day <= daysInMonth; day++) {
-                const date = new Date(year, month, day);
-                const dateStr = formatDate(date);
-                const daySchedules = getSchedulesByDate(dateStr);
+            try {
+                const year = currentDate.getFullYear();
+                const month = currentDate.getMonth();
                 
-                let classes = ['calendar-day'];
-                if (dateStr === today) classes.push('today');
-                if (dateStr === selected) classes.push('selected');
-                
-                // 获取主要分类用于标记颜色
-                if (daySchedules.length > 0) {
-                    classes.push('has-event');
-                    const primaryCategory = daySchedules[0].category;
-                    classes.push(primaryCategory);
+                // 更新月份年份显示
+                const monthNames = ['一月', '二月', '三月', '四月', '五月', '六月', 
+                                   '七月', '八月', '九月', '十月', '十一月', '十二月'];
+                document.getElementById('monthYear').textContent = `${year}年 ${monthNames[month]}`;
+
+                const calendar = document.getElementById('calendar');
+                calendar.innerHTML = '';
+
+                // 渲染星期标题
+                const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+                weekdays.forEach(day => {
+                    calendar.innerHTML += `<div class="calendar-weekday">${day}</div>`;
+                });
+
+                // 计算日历第一天和最后一天
+                const firstDay = new Date(year, month, 1);
+                const lastDay = new Date(year, month + 1, 0);
+                const startDay = firstDay.getDay();
+                const daysInMonth = lastDay.getDate();
+
+                // 渲染上月的日期
+                const prevMonth = new Date(year, month, 0);
+                const prevDays = prevMonth.getDate();
+                for (let i = startDay - 1; i >= 0; i--) {
+                    const day = prevDays - i;
+                    calendar.innerHTML += `<div class="calendar-day other-month">${day}</div>`;
                 }
 
-                calendar.innerHTML += `
-                    <div class="${classes.join(' ')}" onclick="selectDate(${year}, ${month}, ${day})">
-                        ${day}
-                    </div>
-                `;
-            }
+                // 渲染当月日期
+                const today = formatDate(new Date());
+                const selected = formatDate(selectedDate);
 
-            // 填充剩余格子
-            const totalCells = startDay + daysInMonth;
-            const remainingCells = totalCells % 7 === 0 ? 0 : 7 - (totalCells % 7);
-            for (let i = 1; i <= remainingCells; i++) {
-                calendar.innerHTML += `<div class="calendar-day other-month">${i}</div>`;
+                for (let day = 1; day <= daysInMonth; day++) {
+                    const date = new Date(year, month, day);
+                    const dateStr = formatDate(date);
+                    const daySchedules = getSchedulesByDate(dateStr);
+                    
+                    let classes = ['calendar-day'];
+                    if (dateStr === today) classes.push('today');
+                    if (dateStr === selected) classes.push('selected');
+                    
+                    // 获取主要分类用于标记颜色
+                    if (daySchedules.length > 0) {
+                        classes.push('has-event');
+                        const primaryCategory = daySchedules[0].category;
+                        classes.push(primaryCategory);
+                    }
+
+                    calendar.innerHTML += `
+                        <div class="${classes.join(' ')}" onclick="selectDate(${year}, ${month}, ${day})">
+                            ${day}
+                        </div>
+                    `;
+                }
+
+                // 填充剩余格子
+                const totalCells = startDay + daysInMonth;
+                const remainingCells = totalCells % 7 === 0 ? 0 : 7 - (totalCells % 7);
+                for (let i = 1; i <= remainingCells; i++) {
+                    calendar.innerHTML += `<div class="calendar-day other-month">${i}</div>`;
+                }
+            } catch (error) {
+                console.error('日历渲染失败:', error);
             }
         }
 
@@ -2645,106 +2686,114 @@ CREATE POLICY "Users can CRUD own schedules" ON schedules
 
         // 渲染日程列表
         function renderScheduleList() {
-            const list = document.getElementById('scheduleList');
-            const dateStr = formatDate(selectedDate);
-            
-            // 更新选中日期标签
-            const isToday = dateStr === formatDate(new Date());
-            const dateLabel = document.getElementById('selectedDateLabel');
-            if (isToday) {
-                dateLabel.textContent = '今天';
-            } else {
-                const d = selectedDate;
-                dateLabel.textContent = `${d.getMonth() + 1}月${d.getDate()}日`;
+            try {
+                const list = document.getElementById('scheduleList');
+                const dateStr = formatDate(selectedDate);
+                
+                // 更新选中日期标签
+                const isToday = dateStr === formatDate(new Date());
+                const dateLabel = document.getElementById('selectedDateLabel');
+                if (isToday) {
+                    dateLabel.textContent = '今天';
+                } else {
+                    const d = selectedDate;
+                    dateLabel.textContent = `${d.getMonth() + 1}月${d.getDate()}日`;
+                }
+
+                const daySchedules = getSchedulesByDate(dateStr);
+
+                if (daySchedules.length === 0) {
+                    list.innerHTML = `
+                        <div class="empty-list">
+                            <i class="fas fa-calendar-times"></i>
+                            <p>这一天没有日程安排</p>
+                            <p style="margin-top: 8px; font-size: 0.85rem;">点击上方「添加日程」开始规划吧！</p>
+                        </div>
+                    `;
+                    return;
+                }
+
+                list.innerHTML = daySchedules.map((schedule, index) => `
+                    <div class="schedule-item ${schedule.category} fade-in stagger-${index % 4 + 1}" onclick="viewSchedule('${schedule.id}')">
+                        <div class="schedule-time-block">
+                            <span class="time">${formatTime(schedule.time) || '--:--'}</span>
+                        </div>
+                        <div class="schedule-content">
+                            <div class="schedule-title">${schedule.title}</div>
+                            ${schedule.note ? `<div class="schedule-note">${schedule.note}</div>` : ''}
+                        </div>
+                        <div class="schedule-actions" onclick="event.stopPropagation()">
+                            <button onclick="editSchedule('${schedule.id}')" title="编辑">
+                                <i class="fas fa-edit"></i>
+                            </button>
+                            <button class="delete" onclick="deleteSchedule('${schedule.id}')" title="删除">
+                                <i class="fas fa-trash-alt"></i>
+                            </button>
+                        </div>
+                    </div>
+                `).join('');
+            } catch (error) {
+                console.error('日程列表渲染失败:', error);
             }
-
-            const daySchedules = getSchedulesByDate(dateStr);
-
-            if (daySchedules.length === 0) {
-                list.innerHTML = `
-                    <div class="empty-list">
-                        <i class="fas fa-calendar-times"></i>
-                        <p>这一天没有日程安排</p>
-                        <p style="margin-top: 8px; font-size: 0.85rem;">点击上方「添加日程」开始规划吧！</p>
-                    </div>
-                `;
-                return;
-            }
-
-            list.innerHTML = daySchedules.map((schedule, index) => `
-                <div class="schedule-item ${schedule.category} fade-in stagger-${index % 4 + 1}" onclick="viewSchedule('${schedule.id}')">
-                    <div class="schedule-time-block">
-                        <span class="time">${formatTime(schedule.time) || '--:--'}</span>
-                    </div>
-                    <div class="schedule-content">
-                        <div class="schedule-title">${schedule.title}</div>
-                        ${schedule.note ? `<div class="schedule-note">${schedule.note}</div>` : ''}
-                    </div>
-                    <div class="schedule-actions" onclick="event.stopPropagation()">
-                        <button onclick="editSchedule('${schedule.id}')" title="编辑">
-                            <i class="fas fa-edit"></i>
-                        </button>
-                        <button class="delete" onclick="deleteSchedule('${schedule.id}')" title="删除">
-                            <i class="fas fa-trash-alt"></i>
-                        </button>
-                    </div>
-                </div>
-            `).join('');
         }
 
         // 渲染今日概览
         function renderTodayOverview() {
-            const stats = getTodayStats();
-            const total = Object.values(stats).reduce((a, b) => a + b, 0);
-            const today = formatDate(new Date());
-            const todaySchedules = getSchedulesByDate(today).slice(0, 3);
+            try {
+                const stats = getTodayStats();
+                const total = Object.values(stats).reduce((a, b) => a + b, 0);
+                const today = formatDate(new Date());
+                const todaySchedules = getSchedulesByDate(today).slice(0, 3);
 
-            // 统计卡片
-            const statsContainer = document.getElementById('todayStats');
-            statsContainer.innerHTML = `
-                <div class="stat-card">
-                    <div class="stat-icon study"><i class="fas fa-book"></i></div>
-                    <div class="stat-value">${stats.study}</div>
-                    <div class="stat-label">学习</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-icon life"><i class="fas fa-home"></i></div>
-                    <div class="stat-value">${stats.life}</div>
-                    <div class="stat-label">生活</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-icon entertainment"><i class="fas fa-gamepad"></i></div>
-                    <div class="stat-value">${stats.entertainment}</div>
-                    <div class="stat-label">娱乐</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-icon other"><i class="fas fa-ellipsis-h"></i></div>
-                    <div class="stat-value">${stats.other}</div>
-                    <div class="stat-label">其他</div>
-                </div>
-            `;
-
-            // 今日日程预览
-            const previewContainer = document.getElementById('todayPreview');
-            if (todaySchedules.length === 0) {
-                previewContainer.innerHTML = `
-                    <div class="empty-preview">
-                        <i class="fas fa-sun"></i>
-                        <p>今天没有安排，好好享受吧！</p>
+                // 统计卡片
+                const statsContainer = document.getElementById('todayStats');
+                statsContainer.innerHTML = `
+                    <div class="stat-card">
+                        <div class="stat-icon study"><i class="fas fa-book"></i></div>
+                        <div class="stat-value">${stats.study}</div>
+                        <div class="stat-label">学习</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon life"><i class="fas fa-home"></i></div>
+                        <div class="stat-value">${stats.life}</div>
+                        <div class="stat-label">生活</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon entertainment"><i class="fas fa-gamepad"></i></div>
+                        <div class="stat-value">${stats.entertainment}</div>
+                        <div class="stat-label">娱乐</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-icon other"><i class="fas fa-ellipsis-h"></i></div>
+                        <div class="stat-value">${stats.other}</div>
+                        <div class="stat-label">其他</div>
                     </div>
                 `;
-            } else {
-                previewContainer.innerHTML = `
-                    <h4 style="color: var(--text-secondary); margin-bottom: 12px; font-size: 0.9rem;">
-                        <i class="fas fa-clock"></i> 即将到来
-                    </h4>
-                    ${todaySchedules.map(s => `
-                        <div class="preview-item ${s.category}">
-                            <span class="preview-time">${formatTime(s.time) || '全天'}</span>
-                            <span class="preview-title">${s.title}</span>
+
+                // 今日日程预览
+                const previewContainer = document.getElementById('todayPreview');
+                if (todaySchedules.length === 0) {
+                    previewContainer.innerHTML = `
+                        <div class="empty-preview">
+                            <i class="fas fa-sun"></i>
+                            <p>今天没有安排，好好享受吧！</p>
                         </div>
-                    `).join('')}
-                `;
+                    `;
+                } else {
+                    previewContainer.innerHTML = `
+                        <h4 style="color: var(--text-secondary); margin-bottom: 12px; font-size: 0.9rem;">
+                            <i class="fas fa-clock"></i> 即将到来
+                        </h4>
+                        ${todaySchedules.map(s => `
+                            <div class="preview-item ${s.category}">
+                                <span class="preview-time">${formatTime(s.time) || '全天'}</span>
+                                <span class="preview-title">${s.title}</span>
+                            </div>
+                        `).join('')}
+                    `;
+                }
+            } catch (error) {
+                console.error('今日概览渲染失败:', error);
             }
         }
 
