@@ -1,0 +1,3166 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智能日程管理</title>
+    <!-- Font Awesome 图标库 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- html2pdf.js 库 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <!-- Supabase JS SDK -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        /* ========== CSS变量定义 ========== */
+        :root {
+            /* 主色调 - 清新蓝绿色系 */
+            --primary: #4ECDC4;
+            --primary-dark: #3DB9B0;
+            --primary-light: #7EDDD6;
+            --secondary: #45B7AA;
+            
+            /* 背景色 */
+            --bg-primary: #0F1923;
+            --bg-secondary: #1A2634;
+            --bg-card: #233447;
+            --bg-hover: #2A3F54;
+            
+            /* 文字色 */
+            --text-primary: #FFFFFF;
+            --text-secondary: #A0B4C8;
+            --text-muted: #6B8299;
+            
+            /* 分类颜色 */
+            --cat-study: #4ECDC4;    /* 学习 - 青绿色 */
+            --cat-life: #FFE66D;     /* 生活 - 黄色 */
+            --cat-entertainment: #FF6B9D; /* 娱乐 - 粉色 */
+            --cat-other: #C792EA;    /* 其他 - 紫色 */
+            
+            /* 其他 */
+            --border: #2A3F54;
+            --shadow: rgba(0, 0, 0, 0.3);
+            --radius: 12px;
+            --radius-sm: 8px;
+            --transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        /* ========== 重置样式 ========== */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* ========== 主容器 ========== */
+        .app-container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            min-height: 100vh;
+        }
+
+        /* ========== 头部 ========== */
+        .header {
+            text-align: center;
+            padding: 30px 0;
+            position: relative;
+        }
+
+        .header h1 {
+            font-size: 2.2rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, var(--primary), var(--primary-light));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 8px;
+        }
+
+        .header .date-display {
+            color: var(--text-secondary);
+            font-size: 1rem;
+        }
+
+        .header-decoration {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 200px;
+            height: 3px;
+            background: linear-gradient(90deg, transparent, var(--primary), transparent);
+            border-radius: 2px;
+        }
+
+        /* ========== 头部按钮组 ========== */
+        .header-actions {
+            position: absolute;
+            top: 30px;
+            right: 0;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .header-btn {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            color: var(--text-secondary);
+            padding: 8px 14px;
+            border-radius: var(--radius-sm);
+            font-size: 0.85rem;
+            cursor: pointer;
+            transition: var(--transition);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .header-btn:hover {
+            background: var(--bg-hover);
+            color: var(--text-primary);
+            border-color: var(--primary);
+        }
+
+        .header-btn.primary {
+            background: linear-gradient(135deg, var(--secondary), var(--primary-dark));
+            color: var(--bg-primary);
+            border: none;
+        }
+
+        .header-btn.primary:hover {
+            box-shadow: 0 4px 16px rgba(78, 205, 196, 0.3);
+        }
+
+        /* ========== 同步状态栏 ========== */
+        .sync-status-bar {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: var(--bg-secondary);
+            border-top: 1px solid var(--border);
+            padding: 10px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 100;
+            transform: translateY(100%);
+            transition: var(--transition);
+        }
+
+        .sync-status-bar.visible {
+            transform: translateY(0);
+        }
+
+        .sync-status-left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .sync-status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.9rem;
+        }
+
+        .sync-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+
+        .sync-dot.synced { background: #4ADE80; }
+        .sync-dot.syncing { background: #FBBF24; animation: spin 1s linear infinite; }
+        .sync-dot.offline { background: #EF4444; animation: none; }
+        .sync-dot.not-configured { background: #9CA3AF; animation: none; }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .sync-status-text {
+            color: var(--text-secondary);
+        }
+
+        .sync-status-text.synced { color: #4ADE80; }
+        .sync-status-text.syncing { color: #FBBF24; }
+        .sync-status-text.offline { color: #EF4444; }
+        .sync-status-text.not-configured { color: #9CA3AF; }
+
+        .sync-actions {
+            display: flex;
+            gap: 10px;
+        }
+
+        .sync-btn {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            color: var(--text-secondary);
+            padding: 6px 12px;
+            border-radius: var(--radius-sm);
+            font-size: 0.8rem;
+            cursor: pointer;
+            transition: var(--transition);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .sync-btn:hover {
+            background: var(--bg-hover);
+            color: var(--primary);
+        }
+
+        .sync-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        /* ========== 主布局 ========== */
+        .main-layout {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+            margin-top: 20px;
+            margin-bottom: 60px;
+        }
+
+        @media (max-width: 900px) {
+            .main-layout {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* ========== 卡片通用样式 ========== */
+        .card {
+            background: var(--bg-secondary);
+            border-radius: var(--radius);
+            padding: 24px;
+            box-shadow: 0 4px 20px var(--shadow);
+            border: 1px solid var(--border);
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .card-title {
+            font-size: 1.2rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .card-title i {
+            color: var(--primary);
+        }
+
+        /* ========== 今日概览 ========== */
+        .overview-section {
+            margin-bottom: 24px;
+        }
+
+        .today-overview {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            gap: 16px;
+            margin-top: 16px;
+        }
+
+        .stat-card {
+            background: var(--bg-card);
+            border-radius: var(--radius-sm);
+            padding: 20px;
+            text-align: center;
+            border: 1px solid var(--border);
+            transition: var(--transition);
+        }
+
+        .stat-card:hover {
+            transform: translateY(-2px);
+            border-color: var(--primary);
+        }
+
+        .stat-icon {
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 12px;
+            font-size: 1.4rem;
+        }
+
+        .stat-icon.study { background: rgba(78, 205, 196, 0.2); color: var(--cat-study); }
+        .stat-icon.life { background: rgba(255, 230, 109, 0.2); color: var(--cat-life); }
+        .stat-icon.entertainment { background: rgba(255, 107, 157, 0.2); color: var(--cat-entertainment); }
+        .stat-icon.other { background: rgba(199, 146, 234, 0.2); color: var(--cat-other); }
+
+        .stat-value {
+            font-size: 1.8rem;
+            font-weight: 700;
+            color: var(--text-primary);
+        }
+
+        .stat-label {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            margin-top: 4px;
+        }
+
+        .today-schedule-preview {
+            margin-top: 20px;
+        }
+
+        .preview-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px;
+            background: var(--bg-card);
+            border-radius: var(--radius-sm);
+            margin-bottom: 10px;
+            border-left: 3px solid;
+            transition: var(--transition);
+        }
+
+        .preview-item:hover {
+            background: var(--bg-hover);
+        }
+
+        .preview-item.study { border-color: var(--cat-study); }
+        .preview-item.life { border-color: var(--cat-life); }
+        .preview-item.entertainment { border-color: var(--cat-entertainment); }
+        .preview-item.other { border-color: var(--cat-other); }
+
+        .preview-time {
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+            min-width: 50px;
+        }
+
+        .preview-title {
+            flex: 1;
+            font-size: 0.95rem;
+        }
+
+        .empty-preview {
+            text-align: center;
+            padding: 30px;
+            color: var(--text-muted);
+        }
+
+        .empty-preview i {
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+            opacity: 0.5;
+        }
+
+        /* ========== 日历组件 ========== */
+        .calendar-nav {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .calendar-nav button {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            color: var(--text-primary);
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            cursor: pointer;
+            transition: var(--transition);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .calendar-nav button:hover {
+            background: var(--primary);
+            border-color: var(--primary);
+        }
+
+        .calendar-month-year {
+            font-size: 1.1rem;
+            font-weight: 600;
+        }
+
+        .calendar-grid {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 4px;
+        }
+
+        .calendar-weekday {
+            text-align: center;
+            padding: 10px 0;
+            color: var(--text-muted);
+            font-size: 0.85rem;
+            font-weight: 500;
+        }
+
+        .calendar-day {
+            aspect-ratio: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+            transition: var(--transition);
+            position: relative;
+            font-size: 0.95rem;
+        }
+
+        .calendar-day:hover {
+            background: var(--bg-hover);
+        }
+
+        .calendar-day.other-month {
+            color: var(--text-muted);
+            opacity: 0.4;
+        }
+
+        .calendar-day.today {
+            background: var(--primary);
+            color: var(--bg-primary);
+            font-weight: 600;
+        }
+
+        .calendar-day.today:hover {
+            background: var(--primary-dark);
+        }
+
+        .calendar-day.selected {
+            background: var(--bg-card);
+            border: 2px solid var(--primary);
+        }
+
+        .calendar-day.has-event::after {
+            content: '';
+            position: absolute;
+            bottom: 6px;
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: var(--primary);
+        }
+
+        .calendar-day.study.has-event::after { background: var(--cat-study); }
+        .calendar-day.life.has-event::after { background: var(--cat-life); }
+        .calendar-day.entertainment.has-event::after { background: var(--cat-entertainment); }
+        .calendar-day.other.has-event::after { background: var(--cat-other); }
+
+        /* ========== 日程列表 ========== */
+        .schedule-list {
+            max-height: 400px;
+            overflow-y: auto;
+            padding-right: 8px;
+        }
+
+        .schedule-list::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .schedule-list::-webkit-scrollbar-track {
+            background: var(--bg-card);
+            border-radius: 3px;
+        }
+
+        .schedule-list::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 3px;
+        }
+
+        .schedule-list::-webkit-scrollbar-thumb:hover {
+            background: var(--primary);
+        }
+
+        .schedule-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            padding: 16px;
+            background: var(--bg-card);
+            border-radius: var(--radius-sm);
+            margin-bottom: 12px;
+            border-left: 4px solid;
+            transition: var(--transition);
+            cursor: pointer;
+        }
+
+        .schedule-item:hover {
+            transform: translateX(4px);
+            box-shadow: 0 4px 12px var(--shadow);
+        }
+
+        .schedule-item.study { border-color: var(--cat-study); }
+        .schedule-item.life { border-color: var(--cat-life); }
+        .schedule-item.entertainment { border-color: var(--cat-entertainment); }
+        .schedule-item.other { border-color: var(--cat-other); }
+
+        .schedule-time-block {
+            min-width: 60px;
+            text-align: center;
+            padding: 8px;
+            background: var(--bg-secondary);
+            border-radius: var(--radius-sm);
+        }
+
+        .schedule-time-block .time {
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .schedule-content {
+            flex: 1;
+        }
+
+        .schedule-title {
+            font-size: 1rem;
+            font-weight: 500;
+            margin-bottom: 4px;
+        }
+
+        .schedule-note {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+
+        .schedule-actions {
+            display: flex;
+            gap: 8px;
+        }
+
+        .schedule-actions button {
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            cursor: pointer;
+            padding: 6px;
+            border-radius: 4px;
+            transition: var(--transition);
+        }
+
+        .schedule-actions button:hover {
+            background: var(--bg-secondary);
+            color: var(--primary);
+        }
+
+        .schedule-actions button.delete:hover {
+            color: #FF6B6B;
+        }
+
+        .empty-list {
+            text-align: center;
+            padding: 40px 20px;
+            color: var(--text-muted);
+        }
+
+        .empty-list i {
+            font-size: 3rem;
+            margin-bottom: 16px;
+            opacity: 0.4;
+        }
+
+        .empty-list p {
+            font-size: 0.95rem;
+        }
+
+        /* ========== 添加按钮 ========== */
+        .add-btn {
+            background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+            color: var(--bg-primary);
+            border: none;
+            padding: 12px 24px;
+            border-radius: var(--radius-sm);
+            font-size: 0.95rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: var(--transition);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .add-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 20px rgba(78, 205, 196, 0.4);
+        }
+
+        /* ========== 模态框 ========== */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            opacity: 0;
+            visibility: hidden;
+            transition: var(--transition);
+            padding: 20px;
+        }
+
+        .modal-overlay.active {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        .modal {
+            background: var(--bg-secondary);
+            border-radius: var(--radius);
+            padding: 28px;
+            width: 100%;
+            max-width: 480px;
+            transform: translateY(20px) scale(0.95);
+            transition: var(--transition);
+            border: 1px solid var(--border);
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+
+        .modal-overlay.active .modal {
+            transform: translateY(0) scale(1);
+        }
+
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 24px;
+        }
+
+        .modal-title {
+            font-size: 1.3rem;
+            font-weight: 600;
+        }
+
+        .modal-close {
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            font-size: 1.5rem;
+            cursor: pointer;
+            padding: 4px;
+            transition: var(--transition);
+        }
+
+        .modal-close:hover {
+            color: var(--text-primary);
+            transform: rotate(90deg);
+        }
+
+        /* ========== 表单样式 ========== */
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        .form-label {
+            display: block;
+            margin-bottom: 8px;
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+            font-weight: 500;
+        }
+
+        .form-input {
+            width: 100%;
+            padding: 12px 16px;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            color: var(--text-primary);
+            font-size: 0.95rem;
+            transition: var(--transition);
+        }
+
+        .form-input:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(78, 205, 196, 0.2);
+        }
+
+        .form-input::placeholder {
+            color: var(--text-muted);
+        }
+
+        textarea.form-input {
+            min-height: 100px;
+            resize: vertical;
+        }
+
+        .form-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+        }
+
+        @media (max-width: 500px) {
+            .form-row {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* 分类选择 */
+        .category-select {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+        }
+
+        .category-option {
+            position: relative;
+        }
+
+        .category-option input {
+            position: absolute;
+            opacity: 0;
+            cursor: pointer;
+        }
+
+        .category-label {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 12px 8px;
+            background: var(--bg-card);
+            border: 2px solid var(--border);
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+            transition: var(--transition);
+            text-align: center;
+        }
+
+        .category-label i {
+            font-size: 1.2rem;
+            margin-bottom: 6px;
+        }
+
+        .category-label span {
+            font-size: 0.8rem;
+        }
+
+        .category-option input:checked + .category-label {
+            border-color: var(--primary);
+            background: rgba(78, 205, 196, 0.1);
+        }
+
+        .category-option.study .category-label { color: var(--cat-study); }
+        .category-option.life .category-label { color: var(--cat-life); }
+        .category-option.entertainment .category-label { color: var(--cat-entertainment); }
+        .category-option.other .category-label { color: var(--cat-other); }
+
+        .category-option input:checked + .category-label {
+            border-color: currentColor;
+        }
+
+        /* 表单按钮 */
+        .form-actions {
+            display: flex;
+            gap: 12px;
+            margin-top: 24px;
+        }
+
+        .btn {
+            flex: 1;
+            padding: 14px 24px;
+            border-radius: var(--radius-sm);
+            font-size: 0.95rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: var(--transition);
+            border: none;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+            color: var(--bg-primary);
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 20px rgba(78, 205, 196, 0.4);
+        }
+
+        .btn-secondary {
+            background: var(--bg-card);
+            color: var(--text-secondary);
+            border: 1px solid var(--border);
+        }
+
+        .btn-secondary:hover {
+            background: var(--bg-hover);
+            color: var(--text-primary);
+        }
+
+        .btn-danger {
+            background: rgba(255, 107, 107, 0.1);
+            color: #FF6B6B;
+            border: 1px solid rgba(255, 107, 107, 0.3);
+        }
+
+        .btn-danger:hover {
+            background: rgba(255, 107, 107, 0.2);
+        }
+
+        /* ========== 确认删除弹窗 ========== */
+        .confirm-modal .modal {
+            max-width: 360px;
+            text-align: center;
+        }
+
+        .confirm-modal .modal-icon {
+            font-size: 3rem;
+            color: #FF6B6B;
+            margin-bottom: 16px;
+        }
+
+        .confirm-modal .modal-text {
+            color: var(--text-secondary);
+            margin-bottom: 24px;
+        }
+
+        /* ========== 动画 ========== */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .fade-in {
+            animation: fadeIn 0.3s ease-out forwards;
+        }
+
+        .stagger-1 { animation-delay: 0.05s; }
+        .stagger-2 { animation-delay: 0.1s; }
+        .stagger-3 { animation-delay: 0.15s; }
+        .stagger-4 { animation-delay: 0.2s; }
+
+        /* ========== Toast 提示 ========== */
+        .toast {
+            position: fixed;
+            bottom: 70px;
+            left: 50%;
+            transform: translateX(-50%) translateY(100px);
+            background: var(--bg-card);
+            color: var(--text-primary);
+            padding: 14px 28px;
+            border-radius: var(--radius-sm);
+            box-shadow: 0 4px 20px var(--shadow);
+            z-index: 2000;
+            opacity: 0;
+            transition: var(--transition);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .toast.show {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        .toast.success { border-left: 4px solid var(--primary); }
+        .toast.error { border-left: 4px solid #FF6B6B; }
+
+        /* ========== 响应式优化 ========== */
+        @media (max-width: 600px) {
+            .app-container {
+                padding: 12px;
+            }
+
+            .header h1 {
+                font-size: 1.6rem;
+            }
+
+            .card {
+                padding: 16px;
+            }
+
+            .stat-card {
+                padding: 14px;
+            }
+
+            .stat-value {
+                font-size: 1.4rem;
+            }
+
+            .modal {
+                padding: 20px;
+            }
+
+            .header-actions {
+                position: static;
+                justify-content: center;
+                margin-top: 10px;
+                flex-wrap: wrap;
+            }
+
+            .header-btn {
+                padding: 6px 10px;
+                font-size: 0.8rem;
+            }
+        }
+
+        /* ========== 分类图例 ========== */
+        .category-legend {
+            display: flex;
+            justify-content: center;
+            gap: 16px;
+            margin-top: 16px;
+            flex-wrap: wrap;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+
+        .legend-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+        }
+
+        .legend-dot.study { background: var(--cat-study); }
+        .legend-dot.life { background: var(--cat-life); }
+        .legend-dot.entertainment { background: var(--cat-entertainment); }
+        .legend-dot.other { background: var(--cat-other); }
+
+        /* ========== 导出按钮 ========== */
+        .export-btn {
+            background: linear-gradient(135deg, var(--secondary), var(--primary-dark));
+            color: var(--text-primary);
+            border: none;
+            padding: 10px 18px;
+            border-radius: var(--radius-sm);
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: var(--transition);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .export-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 16px rgba(78, 205, 196, 0.3);
+        }
+
+        /* ========== 导出模态框 ========== */
+        .export-modal .modal {
+            max-width: 420px;
+        }
+
+        .export-date-range {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+        }
+
+        .export-date-range .form-group {
+            flex: 1;
+            margin-bottom: 0;
+        }
+
+        .export-date-range span {
+            color: var(--text-muted);
+            font-size: 0.9rem;
+        }
+
+        .export-preview {
+            margin-top: 20px;
+            padding: 16px;
+            background: var(--bg-card);
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--border);
+        }
+
+        .export-preview-title {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .export-stats {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+        }
+
+        .export-stat-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.85rem;
+        }
+
+        .export-stat-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+        }
+
+        .export-stat-dot.study { background: var(--cat-study); }
+        .export-stat-dot.life { background: var(--cat-life); }
+        .export-stat-dot.entertainment { background: var(--cat-entertainment); }
+        .export-stat-dot.other { background: var(--cat-other); }
+
+        .export-empty {
+            text-align: center;
+            padding: 20px;
+            color: var(--text-muted);
+        }
+
+        /* ========== Loading 遮罩 ========== */
+        .loading-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.8);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 3000;
+            opacity: 0;
+            visibility: hidden;
+            transition: var(--transition);
+        }
+
+        .loading-overlay.active {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        .loading-spinner {
+            width: 60px;
+            height: 60px;
+            border: 4px solid var(--bg-card);
+            border-top-color: var(--primary);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 20px;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .loading-text {
+            color: var(--text-primary);
+            font-size: 1rem;
+        }
+
+        /* ========== 隐藏的PDF内容 ========== */
+        .pdf-content {
+            position: absolute;
+            left: -9999px;
+            top: 0;
+            width: 800px;
+            padding: 40px;
+            background: #fff;
+            font-family: 'Microsoft YaHei', 'PingFang SC', 'SimHei', sans-serif;
+            color: #333;
+        }
+
+        .pdf-header {
+            text-align: center;
+            margin-bottom: 30px;
+            padding-bottom: 20px;
+            border-bottom: 2px solid #4ECDC4;
+        }
+
+        .pdf-title {
+            font-size: 24px;
+            font-weight: bold;
+            color: #4ECDC4;
+            margin-bottom: 10px;
+        }
+
+        .pdf-date-range {
+            font-size: 14px;
+            color: #666;
+        }
+
+        .pdf-stats {
+            display: flex;
+            justify-content: center;
+            gap: 30px;
+            margin-top: 15px;
+        }
+
+        .pdf-stat {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .pdf-stat-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+        }
+
+        .pdf-date-group {
+            margin-bottom: 25px;
+            page-break-inside: avoid;
+        }
+
+        .pdf-date-title {
+            font-size: 16px;
+            font-weight: bold;
+            color: #1A2634;
+            padding: 8px 12px;
+            background: #f5f5f5;
+            border-left: 4px solid #4ECDC4;
+            margin-bottom: 12px;
+        }
+
+        .pdf-schedule-item {
+            display: flex;
+            padding: 12px;
+            margin-bottom: 8px;
+            background: #fafafa;
+            border-radius: 6px;
+            border-left: 3px solid;
+        }
+
+        .pdf-schedule-item.study { border-color: #4ECDC4; }
+        .pdf-schedule-item.life { border-color: #FFE66D; }
+        .pdf-schedule-item.entertainment { border-color: #FF6B9D; }
+        .pdf-schedule-item.other { border-color: #C792EA; }
+
+        .pdf-schedule-time {
+            min-width: 70px;
+            font-weight: bold;
+            color: #666;
+        }
+
+        .pdf-schedule-content {
+            flex: 1;
+        }
+
+        .pdf-schedule-title {
+            font-size: 14px;
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+
+        .pdf-schedule-meta {
+            font-size: 12px;
+            color: #888;
+        }
+
+        .pdf-schedule-note {
+            font-size: 12px;
+            color: #666;
+            margin-top: 4px;
+            padding: 8px;
+            background: #f0f0f0;
+            border-radius: 4px;
+        }
+
+        .pdf-footer {
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 1px solid #ddd;
+            text-align: center;
+            font-size: 12px;
+            color: #999;
+        }
+
+        .pdf-empty {
+            text-align: center;
+            padding: 60px 20px;
+            color: #888;
+        }
+
+        /* ========== 设置面板样式 ========== */
+        .settings-modal .modal {
+            max-width: 520px;
+        }
+
+        .settings-section {
+            margin-bottom: 24px;
+            padding-bottom: 20px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .settings-section:last-child {
+            margin-bottom: 0;
+            padding-bottom: 0;
+            border-bottom: none;
+        }
+
+        .settings-section-title {
+            font-size: 1rem;
+            font-weight: 600;
+            color: var(--primary);
+            margin-bottom: 16px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .settings-hint {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            margin-top: 8px;
+            line-height: 1.5;
+        }
+
+        .settings-hint a {
+            color: var(--primary);
+            text-decoration: none;
+        }
+
+        .settings-hint a:hover {
+            text-decoration: underline;
+        }
+
+        .test-result {
+            margin-top: 12px;
+            padding: 12px;
+            border-radius: var(--radius-sm);
+            font-size: 0.85rem;
+            display: none;
+        }
+
+        .test-result.success {
+            display: block;
+            background: rgba(74, 222, 128, 0.1);
+            border: 1px solid rgba(74, 222, 128, 0.3);
+            color: #4ADE80;
+        }
+
+        .test-result.error {
+            display: block;
+            background: rgba(239, 68, 68, 0.1);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            color: #EF4444;
+        }
+
+        /* SQL代码块样式 */
+        .sql-code-block {
+            background: var(--bg-primary);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 12px;
+            margin-top: 12px;
+            font-family: 'Monaco', 'Menlo', 'Consolas', monospace;
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            white-space: pre-wrap;
+            word-break: break-all;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+
+        .copy-sql-btn {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            color: var(--text-secondary);
+            padding: 8px 16px;
+            border-radius: var(--radius-sm);
+            font-size: 0.85rem;
+            cursor: pointer;
+            transition: var(--transition);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-top: 12px;
+        }
+
+        .copy-sql-btn:hover {
+            background: var(--bg-hover);
+            color: var(--primary);
+            border-color: var(--primary);
+        }
+
+        .copy-sql-btn.copied {
+            background: rgba(74, 222, 128, 0.1);
+            border-color: #4ADE80;
+            color: #4ADE80;
+        }
+
+        /* ========== 登录面板样式 ========== */
+        .auth-modal .modal {
+            max-width: 400px;
+        }
+
+        .auth-tabs {
+            display: flex;
+            margin-bottom: 24px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .auth-tab {
+            flex: 1;
+            padding: 12px;
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            font-size: 1rem;
+            cursor: pointer;
+            transition: var(--transition);
+            position: relative;
+        }
+
+        .auth-tab.active {
+            color: var(--primary);
+        }
+
+        .auth-tab.active::after {
+            content: '';
+            position: absolute;
+            bottom: -1px;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background: var(--primary);
+        }
+
+        .auth-form {
+            display: none;
+        }
+
+        .auth-form.active {
+            display: block;
+        }
+
+        .user-info {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 16px;
+            background: var(--bg-card);
+            border-radius: var(--radius-sm);
+            margin-bottom: 20px;
+        }
+
+        .user-avatar {
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            background: var(--primary);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2rem;
+            color: var(--bg-primary);
+        }
+
+        .user-details {
+            flex: 1;
+        }
+
+        .user-name {
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .user-status {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+        }
+
+        /* ========== 云端同步标识 ========== */
+        .cloud-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 8px;
+            background: rgba(78, 205, 196, 0.1);
+            border: 1px solid rgba(78, 205, 196, 0.3);
+            border-radius: 12px;
+            font-size: 0.75rem;
+            color: var(--primary);
+        }
+
+        .local-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 8px;
+            background: rgba(156, 163, 175, 0.1);
+            border: 1px solid rgba(156, 163, 175, 0.3);
+            border-radius: 12px;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+        }
+
+        /* ========== 冲突解决提示 ========== */
+        .conflict-notice {
+            background: rgba(251, 191, 36, 0.1);
+            border: 1px solid rgba(251, 191, 36, 0.3);
+            border-radius: var(--radius-sm);
+            padding: 12px 16px;
+            margin-bottom: 16px;
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+        }
+
+        .conflict-notice i {
+            color: #FBBF24;
+            font-size: 1.2rem;
+        }
+
+        .conflict-notice-text {
+            flex: 1;
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+        }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <!-- 头部 -->
+        <header class="header">
+            <div class="header-decoration"></div>
+            <h1><i class="fas fa-calendar-alt"></i> 智能日程管理</h1>
+            <p class="date-display" id="currentDate"></p>
+            <div class="header-actions">
+                <button class="header-btn" onclick="openSettingsModal()" title="设置">
+                    <i class="fas fa-cog"></i> 设置
+                </button>
+                <button class="header-btn" onclick="openAuthModal()" id="authBtn">
+                    <i class="fas fa-user"></i> 登录
+                </button>
+                <button class="export-btn" onclick="openExportModal()">
+                    <i class="fas fa-file-export"></i> 导出PDF
+                </button>
+            </div>
+        </header>
+
+        <!-- 今日概览 -->
+        <section class="overview-section">
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title">
+                        <i class="fas fa-chart-line"></i>
+                        今日概览
+                    </h2>
+                    <button class="add-btn" onclick="openAddModal()">
+                        <i class="fas fa-plus"></i> 添加日程
+                    </button>
+                </div>
+                <div class="today-overview" id="todayStats"></div>
+                <div class="today-schedule-preview" id="todayPreview"></div>
+            </div>
+        </section>
+
+        <!-- 主布局：日历 + 日程列表 -->
+        <div class="main-layout">
+            <!-- 日历卡片 -->
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title">
+                        <i class="fas fa-calendar"></i>
+                        日历
+                    </h2>
+                </div>
+                <div class="calendar-nav">
+                    <button onclick="changeMonth(-1)" title="上一月">
+                        <i class="fas fa-chevron-left"></i>
+                    </button>
+                    <span class="calendar-month-year" id="monthYear"></span>
+                    <button onclick="changeMonth(1)" title="下一月">
+                        <i class="fas fa-chevron-right"></i>
+                    </button>
+                </div>
+                <div class="calendar-grid" id="calendar"></div>
+                <div class="category-legend">
+                    <div class="legend-item"><span class="legend-dot study"></span>学习</div>
+                    <div class="legend-item"><span class="legend-dot life"></span>生活</div>
+                    <div class="legend-item"><span class="legend-dot entertainment"></span>娱乐</div>
+                    <div class="legend-item"><span class="legend-dot other"></span>其他</div>
+                </div>
+            </div>
+
+            <!-- 日程列表卡片 -->
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title">
+                        <i class="fas fa-list"></i>
+                        日程列表
+                    </h2>
+                    <span class="card-title" id="selectedDateLabel" style="font-size: 0.9rem; color: var(--text-secondary);"></span>
+                </div>
+                <div class="schedule-list" id="scheduleList"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 添加/编辑日程模态框 -->
+    <div class="modal-overlay" id="scheduleModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title" id="modalTitle">添加日程</h3>
+                <button class="modal-close" onclick="closeModal()">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <form id="scheduleForm">
+                <input type="hidden" id="scheduleId">
+                
+                <div class="form-group">
+                    <label class="form-label">日程标题 *</label>
+                    <input type="text" class="form-input" id="scheduleTitle" placeholder="请输入日程标题" required>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label">日期 *</label>
+                        <input type="date" class="form-input" id="scheduleDate" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">时间</label>
+                        <input type="time" class="form-input" id="scheduleTime">
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">分类</label>
+                    <div class="category-select">
+                        <div class="category-option study">
+                            <input type="radio" name="category" value="study" id="catStudy" checked>
+                            <label class="category-label" for="catStudy">
+                                <i class="fas fa-book"></i>
+                                <span>学习</span>
+                            </label>
+                        </div>
+                        <div class="category-option life">
+                            <input type="radio" name="category" value="life" id="catLife">
+                            <label class="category-label" for="catLife">
+                                <i class="fas fa-home"></i>
+                                <span>生活</span>
+                            </label>
+                        </div>
+                        <div class="category-option entertainment">
+                            <input type="radio" name="category" value="entertainment" id="catEntertainment">
+                            <label class="category-label" for="catEntertainment">
+                                <i class="fas fa-gamepad"></i>
+                                <span>娱乐</span>
+                            </label>
+                        </div>
+                        <div class="category-option other">
+                            <input type="radio" name="category" value="other" id="catOther">
+                            <label class="category-label" for="catOther">
+                                <i class="fas fa-ellipsis-h"></i>
+                                <span>其他</span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">备注</label>
+                    <textarea class="form-input" id="scheduleNote" placeholder="添加备注信息（可选）"></textarea>
+                </div>
+
+                <div class="form-actions">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">取消</button>
+                    <button type="submit" class="btn btn-primary">保存</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 删除确认模态框 -->
+    <div class="modal-overlay confirm-modal" id="confirmModal">
+        <div class="modal">
+            <div class="modal-icon">
+                <i class="fas fa-exclamation-triangle"></i>
+            </div>
+            <h3 class="modal-title">确认删除</h3>
+            <p class="modal-text">确定要删除这个日程吗？此操作无法撤销。</p>
+            <div class="form-actions">
+                <button class="btn btn-secondary" onclick="closeConfirmModal()">取消</button>
+                <button class="btn btn-danger" onclick="confirmDelete()">删除</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 导出PDF模态框 -->
+    <div class="modal-overlay export-modal" id="exportModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title"><i class="fas fa-file-export"></i> 导出日程为PDF</h3>
+                <button class="modal-close" onclick="closeExportModal()">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="form-group">
+                <label class="form-label">选择日期范围</label>
+                <div class="export-date-range">
+                    <div class="form-group">
+                        <input type="date" class="form-input" id="exportStartDate">
+                    </div>
+                    <span>至</span>
+                    <div class="form-group">
+                        <input type="date" class="form-input" id="exportEndDate">
+                    </div>
+                </div>
+            </div>
+            <div class="export-preview" id="exportPreview">
+                <div class="export-preview-title">
+                    <i class="fas fa-chart-pie"></i> 预览统计
+                </div>
+                <div class="export-stats" id="exportStats"></div>
+            </div>
+            <div class="form-actions" style="margin-top: 24px;">
+                <button class="btn btn-secondary" onclick="closeExportModal()">取消</button>
+                <button class="btn btn-primary" onclick="exportToPDF()">
+                    <i class="fas fa-download"></i> 导出PDF
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 设置模态框 -->
+    <div class="modal-overlay settings-modal" id="settingsModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title"><i class="fas fa-cog"></i> 设置</h3>
+                <button class="modal-close" onclick="closeSettingsModal()">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            
+            <!-- Supabase 配置 -->
+            <div class="settings-section">
+                <div class="settings-section-title">
+                    <i class="fas fa-database"></i> Supabase 云同步配置
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Project URL</label>
+                    <input type="text" class="form-input" id="supabaseUrl" placeholder="https://xxxxx.supabase.co">
+                    <p class="settings-hint">登录 <a href="https://supabase.com/dashboard" target="_blank">Supabase Dashboard</a> 创建项目后获取</p>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Anon Public Key</label>
+                    <input type="text" class="form-input" id="supabaseKey" placeholder="eyJhbGciOiJIUzI1NiIs...">
+                    <p class="settings-hint">在 Project Settings > API 中获取，此Key是公开的，配合RLS保护数据安全</p>
+                </div>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-secondary" onclick="testConnection()" id="testConnectionBtn">
+                        <i class="fas fa-plug"></i> 测试连接
+                    </button>
+                    <button type="button" class="btn btn-primary" onclick="saveSupabaseConfig()">
+                        <i class="fas fa-save"></i> 保存配置
+                    </button>
+                </div>
+                <div class="test-result" id="testResult"></div>
+            </div>
+
+            <!-- 数据库建表 -->
+            <div class="settings-section">
+                <div class="settings-section-title">
+                    <i class="fas fa-table"></i> 创建数据表
+                </div>
+                <p class="settings-hint">首次使用时，需在 Supabase SQL Editor 中执行以下SQL创建数据表和设置权限：</p>
+                <div class="sql-code-block" id="sqlCode">CREATE TABLE schedules (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  date DATE NOT NULL,
+  time TEXT,
+  category TEXT DEFAULT 'other',
+  note TEXT,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  updated_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- 启用RLS
+ALTER TABLE schedules ENABLE ROW LEVEL SECURITY;
+
+-- 用户只能访问自己的数据
+CREATE POLICY "Users can CRUD own schedules" ON schedules
+  FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);</div>
+                <button type="button" class="copy-sql-btn" onclick="copySqlCode()" id="copySqlBtn">
+                    <i class="fas fa-copy"></i> 一键复制SQL
+                </button>
+            </div>
+
+            <!-- 同步设置 -->
+            <div class="settings-section">
+                <div class="settings-section-title">
+                    <i class="fas fa-sync"></i> 同步状态
+                </div>
+                <div class="form-group">
+                    <label class="form-label">当前状态</label>
+                    <div id="settingsSyncStatus"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 登录/注册模态框 -->
+    <div class="modal-overlay auth-modal" id="authModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title"><i class="fas fa-user-circle"></i> 用户登录</h3>
+                <button class="modal-close" onclick="closeAuthModal()">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+
+            <!-- 已登录状态 -->
+            <div id="loggedInView" style="display: none;">
+                <div class="user-info">
+                    <div class="user-avatar">
+                        <i class="fas fa-user"></i>
+                    </div>
+                    <div class="user-details">
+                        <div class="user-name" id="currentUsername"></div>
+                        <div class="user-status">已登录</div>
+                    </div>
+                </div>
+                <div class="form-actions">
+                    <button class="btn btn-secondary" onclick="logout()">
+                        <i class="fas fa-sign-out-alt"></i> 退出登录
+                    </button>
+                </div>
+            </div>
+
+            <!-- 登录/注册表单 -->
+            <div id="loginForm">
+                <div class="auth-tabs">
+                    <button class="auth-tab active" onclick="switchAuthTab('login')">登录</button>
+                    <button class="auth-tab" onclick="switchAuthTab('register')">注册</button>
+                </div>
+
+                <!-- 登录表单 -->
+                <form class="auth-form active" id="loginTab">
+                    <div class="form-group">
+                        <label class="form-label">邮箱</label>
+                        <input type="email" class="form-input" id="loginEmail" placeholder="请输入邮箱" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">密码</label>
+                        <input type="password" class="form-input" id="loginPassword" placeholder="请输入密码" required>
+                    </div>
+                    <div class="form-actions">
+                        <button type="submit" class="btn btn-primary" onclick="handleLogin(event)">
+                            <i class="fas fa-sign-in-alt"></i> 登录
+                        </button>
+                    </div>
+                </form>
+
+                <!-- 注册表单 -->
+                <form class="auth-form" id="registerTab">
+                    <div class="form-group">
+                        <label class="form-label">邮箱</label>
+                        <input type="email" class="form-input" id="registerEmail" placeholder="请输入邮箱" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">密码</label>
+                        <input type="password" class="form-input" id="registerPassword" placeholder="请输入密码（至少6位）" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">确认密码</label>
+                        <input type="password" class="form-input" id="registerPasswordConfirm" placeholder="请再次输入密码" required>
+                    </div>
+                    <div class="form-actions">
+                        <button type="submit" class="btn btn-primary" onclick="handleRegister(event)">
+                            <i class="fas fa-user-plus"></i> 注册
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast 提示 -->
+    <div class="toast" id="toast">
+        <i class="fas fa-check-circle"></i>
+        <span id="toastMessage"></span>
+    </div>
+
+    <!-- Loading 遮罩 -->
+    <div class="loading-overlay" id="loadingOverlay">
+        <div class="loading-spinner"></div>
+        <div class="loading-text">正在生成PDF，请稍候...</div>
+    </div>
+
+    <!-- 隐藏的PDF内容容器 -->
+    <div class="pdf-content" id="pdfContent"></div>
+
+    <!-- 同步状态栏 -->
+    <div class="sync-status-bar" id="syncStatusBar">
+        <div class="sync-status-left">
+            <div class="sync-status-indicator">
+                <span class="sync-dot not-configured" id="syncDot"></span>
+                <span class="sync-status-text not-configured" id="syncStatusText">未配置云端</span>
+            </div>
+            <span id="syncDetail" style="font-size: 0.8rem; color: var(--text-muted);"></span>
+        </div>
+        <div class="sync-actions">
+            <button class="sync-btn" onclick="manualSync()" id="manualSyncBtn" disabled>
+                <i class="fas fa-sync"></i> 手动同步
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /* ========== 全局变量 ========== */
+        let schedules = [];           // 所有日程数据
+        let currentDate = new Date(); // 当前显示的月份
+        let selectedDate = new Date();// 选中的日期
+        let deleteTargetId = null;    // 待删除的日程ID
+
+        // Supabase 相关
+        let supabase = null;
+        let supabaseInitialized = false;
+        let currentUser = null;
+        let syncStatus = 'not-configured'; // not-configured, offline, syncing, synced
+
+        // SQL建表语句
+        const CREATE_TABLE_SQL = `CREATE TABLE schedules (
+  id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  date DATE NOT NULL,
+  time TEXT,
+  category TEXT DEFAULT 'other',
+  note TEXT,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  updated_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- 启用RLS
+ALTER TABLE schedules ENABLE ROW LEVEL SECURITY;
+
+-- 用户只能访问自己的数据
+CREATE POLICY "Users can CRUD own schedules" ON schedules
+  FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);`;
+
+        /* ========== Supabase 初始化 ========== */
+        function initSupabase() {
+            const url = localStorage.getItem('supabase_url');
+            const key = localStorage.getItem('supabase_key');
+
+            if (!url || !key) {
+                console.log('Supabase 未配置，跳过初始化');
+                supabaseInitialized = false;
+                updateSyncStatusUI();
+                return;
+            }
+
+            try {
+                supabase = window.supabase.createClient(url, key);
+                supabaseInitialized = true;
+                console.log('Supabase 初始化成功');
+
+                // 检查是否已登录
+                checkCurrentUser();
+
+                // 更新同步状态
+                updateSyncStatusUI();
+
+                // 如果已登录，执行首次同步
+                if (currentUser) {
+                    performInitialSync();
+                }
+            } catch (error) {
+                console.error('Supabase 初始化失败:', error);
+                supabaseInitialized = false;
+                syncStatus = 'offline';
+                updateSyncStatusUI();
+            }
+        }
+
+        // 检查当前用户
+        async function checkCurrentUser() {
+            const { data: { user } } = await supabase.auth.getUser();
+            currentUser = user;
+            if (user) {
+                updateAuthUI(true);
+            } else {
+                updateAuthUI(false);
+            }
+        }
+
+        // 更新认证UI
+        function updateAuthUI(isLoggedIn) {
+            const authBtn = document.getElementById('authBtn');
+            if (isLoggedIn && currentUser) {
+                const email = currentUser.email;
+                const displayName = email.split('@')[0];
+                authBtn.innerHTML = '<i class="fas fa-user-check"></i> ' + displayName;
+                document.getElementById('loggedInView').style.display = 'block';
+                document.getElementById('loginForm').style.display = 'none';
+                document.getElementById('currentUsername').textContent = email;
+            } else {
+                authBtn.innerHTML = '<i class="fas fa-user"></i> 登录';
+                document.getElementById('loggedInView').style.display = 'none';
+                document.getElementById('loginForm').style.display = 'block';
+            }
+        }
+
+        // 更新同步状态UI
+        function updateSyncStatusUI() {
+            const statusBar = document.getElementById('syncStatusBar');
+            const syncDot = document.getElementById('syncDot');
+            const syncStatusText = document.getElementById('syncStatusText');
+            const syncDetail = document.getElementById('syncDetail');
+            const manualSyncBtn = document.getElementById('manualSyncBtn');
+
+            // 显示状态栏
+            statusBar.classList.add('visible');
+
+            // 根据状态更新UI
+            syncDot.className = 'sync-dot ' + syncStatus;
+            
+            switch (syncStatus) {
+                case 'not-configured':
+                    syncStatusText.className = 'sync-status-text not-configured';
+                    syncStatusText.textContent = '未配置云端';
+                    syncDetail.textContent = '请在设置中配置 Supabase';
+                    manualSyncBtn.disabled = true;
+                    break;
+                case 'offline':
+                    syncStatusText.className = 'sync-status-text offline';
+                    syncStatusText.textContent = '离线模式';
+                    syncDetail.textContent = '网络不可用，使用本地数据';
+                    manualSyncBtn.disabled = true;
+                    break;
+                case 'syncing':
+                    syncStatusText.className = 'sync-status-text syncing';
+                    syncStatusText.textContent = '同步中...';
+                    syncDetail.textContent = '正在与云端同步数据';
+                    manualSyncBtn.disabled = true;
+                    break;
+                case 'synced':
+                    syncStatusText.className = 'sync-status-text synced';
+                    syncStatusText.textContent = '已同步';
+                    if (currentUser) {
+                        syncDetail.textContent = '已同步至云端 - ' + currentUser.email.split('@')[0];
+                    } else {
+                        syncDetail.textContent = '已同步至云端';
+                    }
+                    manualSyncBtn.disabled = false;
+                    break;
+            }
+
+            // 更新设置面板状态
+            const settingsSyncStatus = document.getElementById('settingsSyncStatus');
+            if (settingsSyncStatus) {
+                if (!supabaseInitialized) {
+                    settingsSyncStatus.innerHTML = '<span class="local-badge"><i class="fas fa-desktop"></i> 本地模式（未配置云端）</span>';
+                } else if (currentUser) {
+                    settingsSyncStatus.innerHTML = '<span class="cloud-badge"><i class="fas fa-cloud"></i> 已登录: ' + currentUser.email + '</span>';
+                } else {
+                    settingsSyncStatus.innerHTML = '<span class="local-badge"><i class="fas fa-cloud"></i> 云端已配置，请登录以开启同步</span>';
+                }
+            }
+        }
+
+        // 设置同步状态
+        function setSyncStatus(status) {
+            syncStatus = status;
+            updateSyncStatusUI();
+        }
+
+        /* ========== 用户认证 (Supabase Auth) ========== */
+        async function handleLogin(event) {
+            event.preventDefault();
+            
+            if (!supabaseInitialized) {
+                showToast('请先配置 Supabase', 'error');
+                return;
+            }
+
+            const email = document.getElementById('loginEmail').value.trim();
+            const password = document.getElementById('loginPassword').value;
+
+            if (!email || !password) {
+                showToast('请填写邮箱和密码', 'error');
+                return;
+            }
+
+            try {
+                showLoading('正在登录...');
+                const { data, error } = await supabase.auth.signInWithPassword({
+                    email: email,
+                    password: password
+                });
+
+                if (error) throw error;
+
+                currentUser = data.user;
+                updateAuthUI(true);
+                showToast('登录成功');
+                closeAuthModal();
+                
+                // 执行首次同步
+                await performInitialSync();
+            } catch (error) {
+                console.error('登录失败:', error);
+                showToast('登录失败: ' + error.message, 'error');
+            } finally {
+                hideLoading();
+            }
+        }
+
+        async function handleRegister(event) {
+            event.preventDefault();
+            
+            if (!supabaseInitialized) {
+                showToast('请先配置 Supabase', 'error');
+                return;
+            }
+
+            const email = document.getElementById('registerEmail').value.trim();
+            const password = document.getElementById('registerPassword').value;
+            const passwordConfirm = document.getElementById('registerPasswordConfirm').value;
+
+            if (!email || !password) {
+                showToast('请填写所有字段', 'error');
+                return;
+            }
+
+            if (!email.includes('@')) {
+                showToast('请输入有效的邮箱地址', 'error');
+                return;
+            }
+
+            if (password.length < 6) {
+                showToast('密码需要至少6位', 'error');
+                return;
+            }
+
+            if (password !== passwordConfirm) {
+                showToast('两次密码输入不一致', 'error');
+                return;
+            }
+
+            try {
+                showLoading('正在注册...');
+                const { data, error } = await supabase.auth.signUp({
+                    email: email,
+                    password: password
+                });
+
+                if (error) throw error;
+
+                if (data.user) {
+                    currentUser = data.user;
+                    updateAuthUI(true);
+                    showToast('注册成功并已登录');
+                    closeAuthModal();
+                    
+                    // 执行首次同步（上传本地数据）
+                    await performInitialSync();
+                } else {
+                    showToast('注册成功，请查收验证邮件', 'success');
+                    closeAuthModal();
+                }
+            } catch (error) {
+                console.error('注册失败:', error);
+                showToast('注册失败: ' + error.message, 'error');
+            } finally {
+                hideLoading();
+            }
+        }
+
+        async function logout() {
+            try {
+                await supabase.auth.signOut();
+                currentUser = null;
+                updateAuthUI(false);
+                showToast('已退出登录');
+                closeAuthModal();
+                setSyncStatus('not-configured');
+            } catch (error) {
+                console.error('退出登录失败:', error);
+            }
+        }
+
+        // 切换登录/注册标签
+        function switchAuthTab(tab) {
+            const tabs = document.querySelectorAll('.auth-tab');
+            const loginTab = document.getElementById('loginTab');
+            const registerTab = document.getElementById('registerTab');
+
+            tabs.forEach(t => t.classList.remove('active'));
+
+            if (tab === 'login') {
+                tabs[0].classList.add('active');
+                loginTab.classList.add('active');
+                registerTab.classList.remove('active');
+            } else {
+                tabs[1].classList.add('active');
+                loginTab.classList.remove('active');
+                registerTab.classList.add('active');
+            }
+        }
+
+        /* ========== 数据同步 (Supabase) ========== */
+        async function performInitialSync() {
+            if (!supabaseInitialized || !currentUser) {
+                return;
+            }
+
+            setSyncStatus('syncing');
+
+            try {
+                // 从云端拉取数据
+                const { data: cloudSchedules, error } = await supabase
+                    .from('schedules')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+
+                if (error) throw error;
+
+                const cloudData = (cloudSchedules || []).map(s => ({
+                    id: s.id,
+                    title: s.title,
+                    date: s.date,
+                    time: s.time,
+                    category: s.category,
+                    note: s.note,
+                    updatedAt: new Date(s.updated_at).getTime()
+                }));
+
+                // 加载本地数据
+                const localData = JSON.parse(localStorage.getItem('schedules') || '[]');
+
+                // 合并数据
+                const mergedData = mergeSchedules(localData, cloudData);
+
+                // 保存合并后的数据
+                schedules = mergedData;
+                saveSchedules();
+
+                // 如果有本地数据需要上传到云端
+                const needsUpload = localData.filter(local => 
+                    !cloudData.some(cloud => cloud.id === local.id)
+                );
+
+                if (needsUpload.length > 0) {
+                    // 上传本地独有的数据
+                    for (const item of needsUpload) {
+                        await uploadScheduleToCloud(item);
+                    }
+                    showToast('已将 ' + needsUpload.length + ' 条本地数据同步到云端');
+                }
+
+                setSyncStatus('synced');
+                renderCalendar();
+                renderScheduleList();
+                renderTodayOverview();
+            } catch (error) {
+                console.error('同步失败:', error);
+                setSyncStatus('offline');
+            }
+        }
+
+        // 合并日程数据
+        function mergeSchedules(localData, cloudData) {
+            const merged = [];
+            const processed = new Set();
+
+            // 遍历云端数据
+            for (const cloud of cloudData) {
+                const local = localData.find(l => l.id === cloud.id);
+                if (local) {
+                    // 两边都有，以更新时间较新的为准
+                    const localTime = local.updatedAt || 0;
+                    const cloudTime = cloud.updatedAt || 0;
+                    merged.push(localTime >= cloudTime ? local : cloud);
+                } else {
+                    // 云端有，本地没有
+                    merged.push(cloud);
+                }
+                processed.add(cloud.id);
+            }
+
+            // 添加本地独有的数据
+            for (const local of localData) {
+                if (!processed.has(local.id)) {
+                    merged.push(local);
+                }
+            }
+
+            return merged;
+        }
+
+        // 上传日程到云端
+        async function uploadScheduleToCloud(schedule) {
+            if (!supabaseInitialized || !currentUser) {
+                return;
+            }
+
+            try {
+                const { data, error } = await supabase
+                    .from('schedules')
+                    .insert({
+                        id: schedule.id,
+                        title: schedule.title,
+                        date: schedule.date,
+                        time: schedule.time,
+                        category: schedule.category,
+                        note: schedule.note
+                    })
+                    .select()
+                    .single();
+
+                if (error) {
+                    console.error('上传日程失败:', error);
+                } else {
+                    console.log('已上传日程到云端:', schedule.title);
+                }
+            } catch (error) {
+                console.error('上传日程失败:', error);
+            }
+        }
+
+        // 更新云端日程
+        async function updateCloudSchedule(schedule) {
+            if (!supabaseInitialized || !currentUser) {
+                return;
+            }
+
+            try {
+                const { error } = await supabase
+                    .from('schedules')
+                    .update({
+                        title: schedule.title,
+                        date: schedule.date,
+                        time: schedule.time,
+                        category: schedule.category,
+                        note: schedule.note,
+                        updated_at: new Date().toISOString()
+                    })
+                    .eq('id', schedule.id);
+
+                if (error) {
+                    console.error('更新云端日程失败:', error);
+                } else {
+                    console.log('已更新云端日程:', schedule.title);
+                }
+            } catch (error) {
+                console.error('更新云端日程失败:', error);
+            }
+        }
+
+        // 删除云端日程
+        async function deleteCloudSchedule(id) {
+            if (!supabaseInitialized || !currentUser) {
+                return;
+            }
+
+            try {
+                const { error } = await supabase
+                    .from('schedules')
+                    .delete()
+                    .eq('id', id);
+
+                if (error) {
+                    console.error('删除云端日程失败:', error);
+                } else {
+                    console.log('已删除云端日程');
+                }
+            } catch (error) {
+                console.error('删除云端日程失败:', error);
+            }
+        }
+
+        // 手动同步
+        async function manualSync() {
+            if (!supabaseInitialized || !currentUser) {
+                showToast('请先登录', 'error');
+                return;
+            }
+
+            await performInitialSync();
+        }
+
+        /* ========== 初始化 ========== */
+        document.addEventListener('DOMContentLoaded', function() {
+            // 初始化 Supabase
+            initSupabase();
+            
+            // 加载本地数据
+            loadSchedules();
+            updateCurrentDate();
+            renderCalendar();
+            renderScheduleList();
+            renderTodayOverview();
+            
+            // 绑定表单提交事件
+            document.getElementById('scheduleForm').addEventListener('submit', handleFormSubmit);
+
+            // 加载设置配置
+            loadSupabaseConfig();
+
+            // 监听网络状态
+            window.addEventListener('online', function() {
+                if (supabaseInitialized && currentUser) {
+                    performInitialSync();
+                } else if (supabaseInitialized) {
+                    setSyncStatus('not-configured');
+                }
+            });
+
+            window.addEventListener('offline', function() {
+                setSyncStatus('offline');
+                showToast('网络已断开，进入离线模式', 'error');
+            });
+
+            // 监听 Supabase Auth 状态变化
+            if (supabase) {
+                supabase.auth.onAuthStateChange((event, session) => {
+                    if (event === 'SIGNED_IN' && session) {
+                        currentUser = session.user;
+                        updateAuthUI(true);
+                        performInitialSync();
+                    } else if (event === 'SIGNED_OUT') {
+                        currentUser = null;
+                        updateAuthUI(false);
+                        setSyncStatus('not-configured');
+                    }
+                });
+            }
+        });
+
+        /* ========== 数据存储 ========== */
+        function loadSchedules() {
+            const data = localStorage.getItem('schedules');
+            schedules = data ? JSON.parse(data) : [];
+        }
+
+        function saveSchedules() {
+            localStorage.setItem('schedules', JSON.stringify(schedules));
+        }
+
+        /* ========== Supabase 配置 ========== */
+        function loadSupabaseConfig() {
+            const url = localStorage.getItem('supabase_url');
+            const key = localStorage.getItem('supabase_key');
+            
+            if (url) document.getElementById('supabaseUrl').value = url;
+            if (key) document.getElementById('supabaseKey').value = key;
+        }
+
+        function saveSupabaseConfig() {
+            const url = document.getElementById('supabaseUrl').value.trim();
+            const key = document.getElementById('supabaseKey').value.trim();
+
+            if (!url || !key) {
+                showToast('请填写完整的 Project URL 和 Anon Key', 'error');
+                return;
+            }
+
+            if (!url.startsWith('https://')) {
+                showToast('Project URL 必须以 https:// 开头', 'error');
+                return;
+            }
+
+            localStorage.setItem('supabase_url', url);
+            localStorage.setItem('supabase_key', key);
+
+            showToast('配置已保存，正在重新初始化...');
+            
+            // 重新初始化 Supabase
+            setTimeout(() => {
+                initSupabase();
+            }, 100);
+        }
+
+        async function testConnection() {
+            const url = document.getElementById('supabaseUrl').value.trim();
+            const key = document.getElementById('supabaseKey').value.trim();
+            const testResult = document.getElementById('testResult');
+            const testBtn = document.getElementById('testConnectionBtn');
+
+            if (!url || !key) {
+                showToast('请填写完整的 Project URL 和 Anon Key', 'error');
+                return;
+            }
+
+            testBtn.disabled = true;
+            testBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 测试中...';
+            testResult.className = 'test-result';
+            testResult.style.display = 'none';
+
+            try {
+                // 临时创建客户端进行测试
+                const tempClient = window.supabase.createClient(url, key);
+                
+                // 尝试查询以验证连接
+                const { data, error } = await tempClient.auth.getUser();
+
+                if (error && error.message !== 'Auth session missing!') {
+                    throw error;
+                }
+
+                testResult.className = 'test-result success';
+                testResult.innerHTML = '<i class="fas fa-check-circle"></i> 连接成功！配置正确。';
+                showToast('连接测试成功');
+            } catch (error) {
+                testResult.className = 'test-result error';
+                testResult.innerHTML = '<i class="fas fa-times-circle"></i> 连接失败: ' + error.message;
+                showToast('连接测试失败', 'error');
+            } finally {
+                testBtn.disabled = false;
+                testBtn.innerHTML = '<i class="fas fa-plug"></i> 测试连接';
+            }
+        }
+
+        // 复制SQL代码
+        function copySqlCode() {
+            const sqlCode = document.getElementById('sqlCode').textContent;
+            const copyBtn = document.getElementById('copySqlBtn');
+            
+            navigator.clipboard.writeText(sqlCode).then(() => {
+                copyBtn.classList.add('copied');
+                copyBtn.innerHTML = '<i class="fas fa-check"></i> 已复制！';
+                showToast('SQL代码已复制到剪贴板');
+                
+                setTimeout(() => {
+                    copyBtn.classList.remove('copied');
+                    copyBtn.innerHTML = '<i class="fas fa-copy"></i> 一键复制SQL';
+                }, 2000);
+            }).catch(err => {
+                showToast('复制失败，请手动复制', 'error');
+            });
+        }
+
+        /* ========== 工具函数 ========== */
+        // 生成唯一ID
+        function generateId() {
+            return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+                const r = Math.random() * 16 | 0;
+                const v = c === 'x' ? r : (r & 0x3 | 0x8);
+                return v.toString(16);
+            });
+        }
+
+        // 格式化日期为 YYYY-MM-DD
+        function formatDate(date) {
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        // 格式化时间
+        function formatTime(time) {
+            if (!time) return '';
+            const [hours, minutes] = time.split(':');
+            return `${hours}:${minutes}`;
+        }
+
+        // 获取分类图标
+        function getCategoryIcon(category) {
+            const icons = {
+                study: 'fa-book',
+                life: 'fa-home',
+                entertainment: 'fa-gamepad',
+                other: 'fa-ellipsis-h'
+            };
+            return icons[category] || icons.other;
+        }
+
+        // 获取分类名称
+        function getCategoryName(category) {
+            const names = {
+                study: '学习',
+                life: '生活',
+                entertainment: '娱乐',
+                other: '其他'
+            };
+            return names[category] || '其他';
+        }
+
+        // 获取某天的所有日程
+        function getSchedulesByDate(dateStr) {
+            return schedules.filter(s => s.date === dateStr)
+                           .sort((a, b) => (a.time || '00:00').localeCompare(b.time || '00:00'));
+        }
+
+        // 获取某天某分类的日程数量
+        function getCategoryCountByDate(dateStr, category) {
+            return schedules.filter(s => s.date === dateStr && s.category === category).length;
+        }
+
+        // 获取今天的分类统计
+        function getTodayStats() {
+            const today = formatDate(new Date());
+            return {
+                study: getCategoryCountByDate(today, 'study'),
+                life: getCategoryCountByDate(today, 'life'),
+                entertainment: getCategoryCountByDate(today, 'entertainment'),
+                other: getCategoryCountByDate(today, 'other')
+            };
+        }
+
+        // 显示/隐藏加载
+        function showLoading(text = '加载中...') {
+            const overlay = document.getElementById('loadingOverlay');
+            overlay.querySelector('.loading-text').textContent = text;
+            overlay.classList.add('active');
+        }
+
+        function hideLoading() {
+            document.getElementById('loadingOverlay').classList.remove('active');
+        }
+
+        /* ========== UI 更新 ========== */
+        // 更新当前日期显示
+        function updateCurrentDate() {
+            const now = new Date();
+            const options = { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' };
+            document.getElementById('currentDate').textContent = now.toLocaleDateString('zh-CN', options);
+        }
+
+        // 渲染日历
+        function renderCalendar() {
+            const year = currentDate.getFullYear();
+            const month = currentDate.getMonth();
+            
+            // 更新月份年份显示
+            const monthNames = ['一月', '二月', '三月', '四月', '五月', '六月', 
+                               '七月', '八月', '九月', '十月', '十一月', '十二月'];
+            document.getElementById('monthYear').textContent = `${year}年 ${monthNames[month]}`;
+
+            const calendar = document.getElementById('calendar');
+            calendar.innerHTML = '';
+
+            // 渲染星期标题
+            const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+            weekdays.forEach(day => {
+                calendar.innerHTML += `<div class="calendar-weekday">${day}</div>`;
+            });
+
+            // 计算日历第一天和最后一天
+            const firstDay = new Date(year, month, 1);
+            const lastDay = new Date(year, month + 1, 0);
+            const startDay = firstDay.getDay();
+            const daysInMonth = lastDay.getDate();
+
+            // 渲染上月的日期
+            const prevMonth = new Date(year, month, 0);
+            const prevDays = prevMonth.getDate();
+            for (let i = startDay - 1; i >= 0; i--) {
+                const day = prevDays - i;
+                calendar.innerHTML += `<div class="calendar-day other-month">${day}</div>`;
+            }
+
+            // 渲染当月日期
+            const today = formatDate(new Date());
+            const selected = formatDate(selectedDate);
+
+            for (let day = 1; day <= daysInMonth; day++) {
+                const date = new Date(year, month, day);
+                const dateStr = formatDate(date);
+                const daySchedules = getSchedulesByDate(dateStr);
+                
+                let classes = ['calendar-day'];
+                if (dateStr === today) classes.push('today');
+                if (dateStr === selected) classes.push('selected');
+                
+                // 获取主要分类用于标记颜色
+                if (daySchedules.length > 0) {
+                    classes.push('has-event');
+                    const primaryCategory = daySchedules[0].category;
+                    classes.push(primaryCategory);
+                }
+
+                calendar.innerHTML += `
+                    <div class="${classes.join(' ')}" onclick="selectDate(${year}, ${month}, ${day})">
+                        ${day}
+                    </div>
+                `;
+            }
+
+            // 填充剩余格子
+            const totalCells = startDay + daysInMonth;
+            const remainingCells = totalCells % 7 === 0 ? 0 : 7 - (totalCells % 7);
+            for (let i = 1; i <= remainingCells; i++) {
+                calendar.innerHTML += `<div class="calendar-day other-month">${i}</div>`;
+            }
+        }
+
+        // 选中日期
+        function selectDate(year, month, day) {
+            selectedDate = new Date(year, month, day);
+            renderCalendar();
+            renderScheduleList();
+        }
+
+        // 切换月份
+        function changeMonth(delta) {
+            currentDate.setMonth(currentDate.getMonth() + delta);
+            renderCalendar();
+        }
+
+        // 渲染日程列表
+        function renderScheduleList() {
+            const list = document.getElementById('scheduleList');
+            const dateStr = formatDate(selectedDate);
+            
+            // 更新选中日期标签
+            const isToday = dateStr === formatDate(new Date());
+            const dateLabel = document.getElementById('selectedDateLabel');
+            if (isToday) {
+                dateLabel.textContent = '今天';
+            } else {
+                const d = selectedDate;
+                dateLabel.textContent = `${d.getMonth() + 1}月${d.getDate()}日`;
+            }
+
+            const daySchedules = getSchedulesByDate(dateStr);
+
+            if (daySchedules.length === 0) {
+                list.innerHTML = `
+                    <div class="empty-list">
+                        <i class="fas fa-calendar-times"></i>
+                        <p>这一天没有日程安排</p>
+                        <p style="margin-top: 8px; font-size: 0.85rem;">点击上方「添加日程」开始规划吧！</p>
+                    </div>
+                `;
+                return;
+            }
+
+            list.innerHTML = daySchedules.map((schedule, index) => `
+                <div class="schedule-item ${schedule.category} fade-in stagger-${index % 4 + 1}" onclick="viewSchedule('${schedule.id}')">
+                    <div class="schedule-time-block">
+                        <span class="time">${formatTime(schedule.time) || '--:--'}</span>
+                    </div>
+                    <div class="schedule-content">
+                        <div class="schedule-title">${schedule.title}</div>
+                        ${schedule.note ? `<div class="schedule-note">${schedule.note}</div>` : ''}
+                    </div>
+                    <div class="schedule-actions" onclick="event.stopPropagation()">
+                        <button onclick="editSchedule('${schedule.id}')" title="编辑">
+                            <i class="fas fa-edit"></i>
+                        </button>
+                        <button class="delete" onclick="deleteSchedule('${schedule.id}')" title="删除">
+                            <i class="fas fa-trash-alt"></i>
+                        </button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // 渲染今日概览
+        function renderTodayOverview() {
+            const stats = getTodayStats();
+            const total = Object.values(stats).reduce((a, b) => a + b, 0);
+            const today = formatDate(new Date());
+            const todaySchedules = getSchedulesByDate(today).slice(0, 3);
+
+            // 统计卡片
+            const statsContainer = document.getElementById('todayStats');
+            statsContainer.innerHTML = `
+                <div class="stat-card">
+                    <div class="stat-icon study"><i class="fas fa-book"></i></div>
+                    <div class="stat-value">${stats.study}</div>
+                    <div class="stat-label">学习</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon life"><i class="fas fa-home"></i></div>
+                    <div class="stat-value">${stats.life}</div>
+                    <div class="stat-label">生活</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon entertainment"><i class="fas fa-gamepad"></i></div>
+                    <div class="stat-value">${stats.entertainment}</div>
+                    <div class="stat-label">娱乐</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon other"><i class="fas fa-ellipsis-h"></i></div>
+                    <div class="stat-value">${stats.other}</div>
+                    <div class="stat-label">其他</div>
+                </div>
+            `;
+
+            // 今日日程预览
+            const previewContainer = document.getElementById('todayPreview');
+            if (todaySchedules.length === 0) {
+                previewContainer.innerHTML = `
+                    <div class="empty-preview">
+                        <i class="fas fa-sun"></i>
+                        <p>今天没有安排，好好享受吧！</p>
+                    </div>
+                `;
+            } else {
+                previewContainer.innerHTML = `
+                    <h4 style="color: var(--text-secondary); margin-bottom: 12px; font-size: 0.9rem;">
+                        <i class="fas fa-clock"></i> 即将到来
+                    </h4>
+                    ${todaySchedules.map(s => `
+                        <div class="preview-item ${s.category}">
+                            <span class="preview-time">${formatTime(s.time) || '全天'}</span>
+                            <span class="preview-title">${s.title}</span>
+                        </div>
+                    `).join('')}
+                `;
+            }
+        }
+
+        /* ========== 模态框操作 ========== */
+        function openAddModal() {
+            document.getElementById('modalTitle').textContent = '添加日程';
+            document.getElementById('scheduleForm').reset();
+            document.getElementById('scheduleId').value = '';
+            document.getElementById('scheduleDate').value = formatDate(selectedDate);
+            document.getElementById('scheduleModal').classList.add('active');
+        }
+
+        function closeModal() {
+            document.getElementById('scheduleModal').classList.remove('active');
+        }
+
+        function viewSchedule(id) {
+            editSchedule(id);
+        }
+
+        function editSchedule(id) {
+            const schedule = schedules.find(s => s.id === id);
+            if (!schedule) return;
+
+            document.getElementById('modalTitle').textContent = '编辑日程';
+            document.getElementById('scheduleId').value = schedule.id;
+            document.getElementById('scheduleTitle').value = schedule.title;
+            document.getElementById('scheduleDate').value = schedule.date;
+            document.getElementById('scheduleTime').value = schedule.time || '';
+            document.getElementById('scheduleNote').value = schedule.note || '';
+            document.querySelector(`input[name="category"][value="${schedule.category}"]`).checked = true;
+            
+            document.getElementById('scheduleModal').classList.add('active');
+        }
+
+        async function handleFormSubmit(e) {
+            e.preventDefault();
+
+            const id = document.getElementById('scheduleId').value;
+            const title = document.getElementById('scheduleTitle').value.trim();
+            const date = document.getElementById('scheduleDate').value;
+            const time = document.getElementById('scheduleTime').value;
+            const category = document.querySelector('input[name="category"]:checked').value;
+            const note = document.getElementById('scheduleNote').value.trim();
+
+            if (!title || !date) {
+                showToast('请填写必填项', 'error');
+                return;
+            }
+
+            const now = Date.now();
+
+            if (id) {
+                // 更新
+                const index = schedules.findIndex(s => s.id === id);
+                if (index !== -1) {
+                    schedules[index] = { id, title, date, time, category, note, updatedAt: now };
+                    showToast('日程已更新');
+                    // 异步更新云端
+                    updateCloudSchedule(schedules[index]);
+                }
+            } else {
+                // 新增
+                const newSchedule = {
+                    id: generateId(),
+                    title,
+                    date,
+                    time,
+                    category,
+                    note,
+                    updatedAt: now
+                };
+                schedules.push(newSchedule);
+                showToast('日程已添加');
+                // 异步上传到云端
+                uploadScheduleToCloud(newSchedule);
+            }
+
+            saveSchedules();
+            closeModal();
+            renderCalendar();
+            renderScheduleList();
+            renderTodayOverview();
+        }
+
+        /* ========== 删除操作 ========== */
+        function deleteSchedule(id) {
+            deleteTargetId = id;
+            document.getElementById('confirmModal').classList.add('active');
+        }
+
+        function closeConfirmModal() {
+            document.getElementById('confirmModal').classList.remove('active');
+            deleteTargetId = null;
+        }
+
+        function confirmDelete() {
+            if (deleteTargetId) {
+                schedules = schedules.filter(s => s.id !== deleteTargetId);
+                saveSchedules();
+                renderCalendar();
+                renderScheduleList();
+                renderTodayOverview();
+                showToast('日程已删除');
+                // 异步删除云端
+                deleteCloudSchedule(deleteTargetId);
+            }
+            closeConfirmModal();
+        }
+
+        /* ========== 设置模态框 ========== */
+        function openSettingsModal() {
+            loadSupabaseConfig();
+            updateSyncStatusUI();
+            document.getElementById('settingsModal').classList.add('active');
+        }
+
+        function closeSettingsModal() {
+            document.getElementById('settingsModal').classList.remove('active');
+        }
+
+        /* ========== 登录模态框 ========== */
+        function openAuthModal() {
+            checkCurrentUser();
+            document.getElementById('authModal').classList.add('active');
+        }
+
+        function closeAuthModal() {
+            document.getElementById('authModal').classList.remove('active');
+        }
+
+        /* ========== Toast 提示 ========== */
+        function showToast(message, type = 'success') {
+            const toast = document.getElementById('toast');
+            const toastMessage = document.getElementById('toastMessage');
+            
+            toast.className = `toast ${type}`;
+            toastMessage.textContent = message;
+            
+            const icon = toast.querySelector('i');
+            icon.className = type === 'success' ? 'fas fa-check-circle' : 'fas fa-exclamation-circle';
+            
+            toast.classList.add('show');
+            
+            setTimeout(() => {
+                toast.classList.remove('show');
+            }, 2500);
+        }
+
+        /* ========== 键盘事件 ========== */
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') {
+                closeModal();
+                closeConfirmModal();
+                closeExportModal();
+                closeSettingsModal();
+                closeAuthModal();
+            }
+        });
+
+        // 点击遮罩关闭
+        document.querySelectorAll('.modal-overlay').forEach(overlay => {
+            overlay.addEventListener('click', function(e) {
+                if (e.target === this) {
+                    closeModal();
+                    closeConfirmModal();
+                    closeExportModal();
+                    closeSettingsModal();
+                    closeAuthModal();
+                }
+            });
+        });
+
+        /* ========== PDF导出功能 ========== */
+        function openExportModal() {
+            // 设置默认日期范围（最近30天）
+            const today = new Date();
+            const thirtyDaysAgo = new Date();
+            thirtyDaysAgo.setDate(today.getDate() - 30);
+            
+            document.getElementById('exportStartDate').value = formatDate(thirtyDaysAgo);
+            document.getElementById('exportEndDate').value = formatDate(today);
+            
+            updateExportPreview();
+            document.getElementById('exportModal').classList.add('active');
+        }
+
+        function closeExportModal() {
+            document.getElementById('exportModal').classList.remove('active');
+        }
+
+        // 更新导出预览
+        function updateExportPreview() {
+            const startDate = document.getElementById('exportStartDate').value;
+            const endDate = document.getElementById('exportEndDate').value;
+            const statsContainer = document.getElementById('exportStats');
+            
+            if (!startDate || !endDate) {
+                statsContainer.innerHTML = '<div class="export-empty">请选择完整的日期范围</div>';
+                return;
+            }
+
+            // 筛选日期范围内的日程
+            const filteredSchedules = schedules.filter(s => {
+                return s.date >= startDate && s.date <= endDate;
+            });
+
+            if (filteredSchedules.length === 0) {
+                statsContainer.innerHTML = '<div class="export-empty"><i class="fas fa-inbox"></i><br>该范围内暂无日程</div>';
+                return;
+            }
+
+            // 统计各分类数量
+            const stats = {
+                study: filteredSchedules.filter(s => s.category === 'study').length,
+                life: filteredSchedules.filter(s => s.category === 'life').length,
+                entertainment: filteredSchedules.filter(s => s.category === 'entertainment').length,
+                other: filteredSchedules.filter(s => s.category === 'other').length
+            };
+
+            statsContainer.innerHTML = `
+                <div class="export-stat-item">
+                    <span class="export-stat-dot study"></span>
+                    <span>学习: ${stats.study}个</span>
+                </div>
+                <div class="export-stat-item">
+                    <span class="export-stat-dot life"></span>
+                    <span>生活: ${stats.life}个</span>
+                </div>
+                <div class="export-stat-item">
+                    <span class="export-stat-dot entertainment"></span>
+                    <span>娱乐: ${stats.entertainment}个</span>
+                </div>
+                <div class="export-stat-item">
+                    <span class="export-stat-dot other"></span>
+                    <span>其他: ${stats.other}个</span>
+                </div>
+                <div style="grid-column: span 2; text-align: center; margin-top: 8px; color: var(--primary);">
+                    共 ${filteredSchedules.length} 条日程
+                </div>
+            `;
+        }
+
+        // 日期选择变化时更新预览
+        document.getElementById('exportStartDate').addEventListener('change', updateExportPreview);
+        document.getElementById('exportEndDate').addEventListener('change', updateExportPreview);
+
+        // 导出为PDF
+        async function exportToPDF() {
+            const startDate = document.getElementById('exportStartDate').value;
+            const endDate = document.getElementById('exportEndDate').value;
+
+            if (!startDate || !endDate) {
+                showToast('请选择完整的日期范围', 'error');
+                return;
+            }
+
+            if (startDate > endDate) {
+                showToast('开始日期不能晚于结束日期', 'error');
+                return;
+            }
+
+            // 筛选日期范围内的日程
+            const filteredSchedules = schedules.filter(s => {
+                return s.date >= startDate && s.date <= endDate;
+            });
+
+            if (filteredSchedules.length === 0) {
+                showToast('该范围内暂无日程可导出', 'error');
+                return;
+            }
+
+            // 显示loading
+            document.getElementById('loadingOverlay').classList.add('active');
+            closeExportModal();
+
+            // 按日期分组
+            const groupedByDate = {};
+            filteredSchedules.forEach(s => {
+                if (!groupedByDate[s.date]) {
+                    groupedByDate[s.date] = [];
+                }
+                groupedByDate[s.date].push(s);
+            });
+
+            // 排序日期
+            const sortedDates = Object.keys(groupedByDate).sort();
+
+            // 生成PDF内容
+            const stats = {
+                study: filteredSchedules.filter(s => s.category === 'study').length,
+                life: filteredSchedules.filter(s => s.category === 'life').length,
+                entertainment: filteredSchedules.filter(s => s.category === 'entertainment').length,
+                other: filteredSchedules.filter(s => s.category === 'other').length
+            };
+
+            // 格式化日期显示
+            const formatDateDisplay = (dateStr) => {
+                const d = new Date(dateStr);
+                const year = d.getFullYear();
+                const month = d.getMonth() + 1;
+                const day = d.getDate();
+                const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+                const weekday = weekdays[d.getDay()];
+                return `${year}年${month}月${day}日 ${weekday}`;
+            };
+
+            // 格式化导出日期范围
+            const formatExportRange = (dateStr) => {
+                const d = new Date(dateStr);
+                return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            };
+
+            let htmlContent = `
+                <div style="width: 100%;">
+                    <div class="pdf-header">
+                        <div class="pdf-title">📅 日程安排表</div>
+                        <div class="pdf-date-range">${formatExportRange(startDate)} 至 ${formatExportRange(endDate)}</div>
+                        <div class="pdf-stats">
+                            <div class="pdf-stat"><span class="pdf-stat-dot" style="background: #4ECDC4;"></span>学习 ${stats.study}个</div>
+                            <div class="pdf-stat"><span class="pdf-stat-dot" style="background: #FFE66D;"></span>生活 ${stats.life}个</div>
+                            <div class="pdf-stat"><span class="pdf-stat-dot" style="background: #FF6B9D;"></span>娱乐 ${stats.entertainment}个</div>
+                            <div class="pdf-stat"><span class="pdf-stat-dot" style="background: #C792EA;"></span>其他 ${stats.other}个</div>
+                        </div>
+                    </div>
+            `;
+
+            // 生成每日日程
+            sortedDates.forEach(date => {
+                const daySchedules = groupedByDate[date].sort((a, b) => {
+                    return (a.time || '00:00').localeCompare(b.time || '00:00');
+                });
+
+                htmlContent += `
+                    <div class="pdf-date-group">
+                        <div class="pdf-date-title">${formatDateDisplay(date)}</div>
+                `;
+
+                daySchedules.forEach(s => {
+                    const categoryNames = {
+                        study: '📚 学习',
+                        life: '🏠 生活',
+                        entertainment: '🎮 娱乐',
+                        other: '📌 其他'
+                    };
+                    const categoryColors = {
+                        study: '#4ECDC4',
+                        life: '#FFE66D',
+                        entertainment: '#FF6B9D',
+                        other: '#C792EA'
+                    };
+
+                    htmlContent += `
+                        <div class="pdf-schedule-item ${s.category}">
+                            <div class="pdf-schedule-time">${s.time || '全天'}</div>
+                            <div class="pdf-schedule-content">
+                                <div class="pdf-schedule-title" style="color: ${categoryColors[s.category]};">
+                                    ${s.title}
+                                </div>
+                                <div class="pdf-schedule-meta">
+                                    分类: ${categoryNames[s.category]}
+                                </div>
+                                ${s.note ? `<div class="pdf-schedule-note">📝 ${s.note}</div>` : ''}
+                            </div>
+                        </div>
+                    `;
+                });
+
+                htmlContent += `</div>`;
+            });
+
+            // 添加页脚
+            htmlContent += `
+                <div class="pdf-footer">
+                    <p>共 ${filteredSchedules.length} 条日程记录</p>
+                    <p>导出时间: ${new Date().toLocaleString('zh-CN')}</p>
+                    <p>智能日程管理系统</p>
+                </div>
+                </div>
+            `;
+
+            // 将内容放入隐藏容器
+            const pdfContainer = document.getElementById('pdfContent');
+            pdfContainer.innerHTML = htmlContent;
+
+            // 等待DOM更新
+            await new Promise(resolve => setTimeout(resolve, 100));
+
+            // 配置html2pdf选项
+            const options = {
+                margin: 10,
+                filename: `日程安排_${startDate}_${endDate}.pdf`,
+                image: { type: 'jpeg', quality: 0.98 },
+                html2canvas: { 
+                    scale: 2,
+                    useCORS: true,
+                    logging: false
+                },
+                jsPDF: { 
+                    unit: 'mm', 
+                    format: 'a4', 
+                    orientation: 'portrait' 
+                },
+                pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
+            };
+
+            try {
+                await html2pdf().set(options).from(pdfContainer).save();
+                showToast('PDF导出成功！');
+            } catch (error) {
+                console.error('PDF导出失败:', error);
+                showToast('PDF导出失败，请重试', 'error');
+            } finally {
+                document.getElementById('loadingOverlay').classList.remove('active');
+            }
+        }
+    </script>
+</body>
+</html>
