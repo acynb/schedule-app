@@ -1907,10 +1907,14 @@ CREATE POLICY "Users can CRUD own schedules" ON schedules
                 supabaseInitialized = true;
                 console.log('Supabase 初始化成功');
 
+                // 更新同步状态
+                syncStatus = 'synced';
+                updateSyncStatusUI();
+
                 // 检查是否已登录
                 checkCurrentUser();
 
-                // 更新同步状态
+                // 再次更新状态（checkCurrentUser可能改变currentUser）
                 updateSyncStatusUI();
 
                 // 如果已登录，执行首次同步
@@ -2449,7 +2453,31 @@ CREATE POLICY "Users can CRUD own schedules" ON schedules
             // 重新初始化 Supabase
             setTimeout(() => {
                 initSupabase();
-            }, 100);
+                // 更新同步状态UI
+                if (supabaseInitialized) {
+                    syncStatus = 'synced';
+                    updateSyncStatusUI();
+                    // 重新绑定Auth状态监听
+                    try {
+                        if (supabaseClient) {
+                            supabaseClient.auth.onAuthStateChange((event, session) => {
+                                if (event === 'SIGNED_IN' && session) {
+                                    currentUser = session.user;
+                                    updateAuthUI(true);
+                                    performInitialSync();
+                                } else if (event === 'SIGNED_OUT') {
+                                    currentUser = null;
+                                    updateAuthUI(false);
+                                    syncStatus = 'synced';
+                                    updateSyncStatusUI();
+                                }
+                            });
+                        }
+                    } catch(e) {
+                        console.error('Auth监听绑定失败:', e);
+                    }
+                }
+            }, 500);
         }
 
         async function testConnection() {
